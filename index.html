@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIGHTCITY NAV — Android Auto Concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --yellow:   #fcee0a;
+    --yellow-dim: #b3aa14;
+    --cyan:     #5ef6ff;
+    --cyan-dim: #1e6f78;
+    --red:      #ff003c;
+    --bg:       #050709;
+    --panel:    rgba(8, 12, 16, 0.88);
+    --panel-2:  rgba(12, 18, 24, 0.92);
+    --grid:     rgba(94, 246, 255, 0.07);
+    --street:   rgba(94, 246, 255, 0.22);
+    --street-major: rgba(94, 246, 255, 0.55);
+    --font-ui:   'Rajdhani', 'Bahnschrift', 'Arial Narrow', Arial, sans-serif;
+    --font-mono: 'Share Tech Mono', 'Consolas', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: var(--font-ui);
+  }
+
+  /* ---- head unit frame: keep 16:9, center in viewport ---- */
+  .head-unit {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .screen {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    background: var(--bg);
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ================= MAP ================= */
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .district-label {
+    font-family: var(--font-ui);
+    font-weight: 600;
+    fill: rgba(94, 246, 255, 0.16);
+    letter-spacing: 0.55em;
+    font-size: 26px;
+  }
+  .poi-label {
+    font-family: var(--font-mono);
+    fill: rgba(252, 238, 10, 0.75);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+  .street-label {
+    font-family: var(--font-mono);
+    fill: rgba(94, 246, 255, 0.35);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+  }
+
+  .route {
+    fill: none;
+    stroke: var(--yellow);
+    stroke-width: 5;
+    stroke-linejoin: miter;
+    filter: drop-shadow(0 0 6px rgba(252, 238, 10, 0.65));
+  }
+  .route-dash {
+    fill: none;
+    stroke: rgba(5, 7, 9, 0.85);
+    stroke-width: 2;
+    stroke-dasharray: 4 14;
+    animation: routeFlow 1.2s linear infinite;
+  }
+  @keyframes routeFlow { to { stroke-dashoffset: -18; } }
+
+  .pos-pulse {
+    fill: none;
+    stroke: var(--cyan);
+    animation: pulse 2s ease-out infinite;
+    transform-origin: center;
+  }
+  @keyframes pulse {
+    0%   { opacity: 0.9; stroke-width: 2; r: 10; }
+    100% { opacity: 0;   stroke-width: 0.5; r: 34; }
+  }
+
+  .dest-diamond { animation: destBlink 1.6s steps(2, jump-none) infinite; }
+  @keyframes destBlink { 50% { opacity: 0.35; } }
+
+  /* ================= OVERLAYS ================= */
+  .scanlines {
+    position: absolute; inset: 0; pointer-events: none; z-index: 40;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px, transparent 2px,
+      rgba(0, 0, 0, 0.14) 3px, rgba(0, 0, 0, 0.14) 4px
+    );
+    mix-blend-mode: multiply;
+  }
+  .vignette {
+    position: absolute; inset: 0; pointer-events: none; z-index: 39;
+    background: radial-gradient(ellipse 120% 100% at 50% 45%, transparent 55%, rgba(0,0,0,0.55) 100%);
+  }
+  .screen.glitch { animation: glitchShift 0.18s steps(2) 1; }
+  @keyframes glitchShift {
+    0%   { transform: translate(0, 0); filter: none; }
+    25%  { transform: translate(-3px, 1px); filter: hue-rotate(40deg) saturate(2); }
+    50%  { transform: translate(2px, -2px); filter: none; }
+    75%  { transform: translate(-1px, 0);  filter: hue-rotate(-30deg); }
+    100% { transform: translate(0, 0); filter: none; }
+  }
+
+  /* chamfered-corner panel helper */
+  .cpanel {
+    background: var(--panel);
+    border: 1px solid rgba(94, 246, 255, 0.35);
+    clip-path: polygon(
+      12px 0, 100% 0, 100% calc(100% - 12px),
+      calc(100% - 12px) 100%, 0 100%, 0 12px
+    );
+    backdrop-filter: blur(3px);
+  }
+
+  /* ================= STATUS BAR ================= */
+  .statusbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 34px; z-index: 30;
+    display: flex; align-items: center; gap: 18px;
+    padding: 0 18px 0 96px;
+    background: linear-gradient(to bottom, rgba(5,7,9,0.9), rgba(5,7,9,0.0));
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    color: var(--cyan);
+  }
+  .statusbar .sys { color: rgba(94,246,255,0.5); }
+  .statusbar .spacer { flex: 1; }
+  .statusbar .clock { color: var(--yellow); font-size: 14px; }
+  .statusbar .warn { color: var(--red); animation: destBlink 2s steps(2, jump-none) infinite; }
+
+  /* ================= LEFT APP RAIL ================= */
+  .rail {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 78px; z-index: 31;
+    background: linear-gradient(to right, rgba(5,7,9,0.96) 60%, rgba(5,7,9,0.75));
+    border-right: 1px solid rgba(94, 246, 255, 0.25);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px 0;
+    gap: 10px;
+  }
+  .rail .logo {
+    font-family: var(--font-ui); font-weight: 700; font-size: 11px;
+    letter-spacing: 0.2em; color: var(--yellow); text-align: center;
+    line-height: 1.1; margin-bottom: 6px;
+  }
+  .rail .logo small { display: block; color: var(--cyan-dim); font-size: 8px; letter-spacing: 0.3em; }
+  .rail-btn {
+    width: 52px; height: 52px; flex: none;
+    display: grid; place-items: center;
+    color: var(--cyan);
+    border: 1px solid rgba(94, 246, 255, 0.25);
+    background: rgba(94, 246, 255, 0.04);
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .rail-btn:hover { background: rgba(94, 246, 255, 0.15); }
+  .rail-btn.active {
+    color: #0a0c0e;
+    background: var(--yellow);
+    border-color: var(--yellow);
+    box-shadow: 0 0 14px rgba(252, 238, 10, 0.45);
+  }
+  .rail-btn svg { width: 26px; height: 26px; }
+  .rail .flex { flex: 1; }
+  .rail .serial {
+    writing-mode: vertical-rl;
+    font-family: var(--font-mono); font-size: 8px;
+    letter-spacing: 0.3em; color: rgba(94,246,255,0.35);
+  }
+
+  /* ================= MANEUVER CARD ================= */
+  .maneuver {
+    position: absolute; top: 46px; left: 96px; z-index: 32;
+    width: 330px;
+    padding: 14px 16px 12px;
+    border-left: 4px solid var(--yellow);
+  }
+  .maneuver .tag {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.3em;
+    color: var(--cyan); margin-bottom: 8px;
+    display: flex; justify-content: space-between;
+  }
+  .maneuver .tag .id { color: rgba(94,246,255,0.4); }
+  .maneuver .row { display: flex; align-items: center; gap: 16px; }
+  .maneuver .arrow { color: var(--yellow); flex: none; filter: drop-shadow(0 0 8px rgba(252,238,10,0.5)); }
+  .maneuver .dist {
+    font-weight: 700; font-size: 42px; line-height: 0.9;
+    color: var(--yellow); letter-spacing: 0.02em;
+  }
+  .maneuver .dist small { font-size: 20px; color: var(--yellow-dim); }
+  .maneuver .street {
+    font-weight: 600; font-size: 19px; letter-spacing: 0.12em;
+    color: #e8f7f9; text-transform: uppercase; margin-top: 2px;
+  }
+  .maneuver .then {
+    margin-top: 10px; padding-top: 8px;
+    border-top: 1px dashed rgba(94, 246, 255, 0.25);
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.18em;
+    color: rgba(232, 247, 249, 0.55);
+  }
+  .maneuver .then b { color: var(--cyan); font-weight: 400; }
+
+  /* ================= SPEED ================= */
+  .speed {
+    position: absolute; left: 96px; bottom: 78px; z-index: 32;
+    display: flex; align-items: flex-end; gap: 12px;
+    padding: 10px 16px 8px;
+  }
+  .speed .val {
+    font-weight: 700; font-size: 54px; line-height: 0.85; color: #e8f7f9;
+    text-shadow: 0 0 12px rgba(94, 246, 255, 0.4);
+  }
+  .speed .unit {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.25em;
+    color: var(--cyan); padding-bottom: 4px;
+  }
+  .speed .limit {
+    margin-left: 8px; width: 46px; height: 46px; flex: none;
+    border: 2px solid var(--red);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 20px; color: #e8f7f9;
+    background: rgba(255, 0, 60, 0.12);
+  }
+
+  /* ================= ETA BAR ================= */
+  .etabar {
+    position: absolute; left: 96px; right: 18px; bottom: 14px; height: 52px; z-index: 32;
+    display: flex; align-items: stretch; gap: 14px;
+  }
+  .eta-main {
+    flex: 1; display: flex; align-items: center; gap: 22px; padding: 0 20px;
+  }
+  .eta-main .big {
+    font-weight: 700; font-size: 26px; color: var(--yellow); letter-spacing: 0.05em;
+  }
+  .eta-main .sub {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em; color: var(--cyan);
+  }
+  .eta-main .div { width: 1px; align-self: stretch; margin: 10px 0; background: rgba(94,246,255,0.25); }
+  .eta-main .dest {
+    margin-left: auto; text-align: right;
+  }
+  .eta-main .dest .name {
+    font-weight: 600; font-size: 15px; letter-spacing: 0.15em; color: #e8f7f9;
+  }
+  .eta-main .dest .addr {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.15em; color: rgba(94,246,255,0.5);
+  }
+  .end-btn {
+    flex: none; width: 150px;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 15px; letter-spacing: 0.25em;
+    color: var(--red);
+    background: rgba(255, 0, 60, 0.08);
+    border: 1px solid var(--red);
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .end-btn:hover { background: var(--red); color: #0a0c0e; }
+
+  /* ================= MEDIA CARD ================= */
+  .media {
+    position: absolute; right: 18px; top: 46px; z-index: 32;
+    width: 252px; padding: 10px 14px;
+    border-right: 4px solid var(--cyan);
+  }
+  .media .tag {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.3em;
+    color: rgba(94,246,255,0.55); margin-bottom: 6px;
+  }
+  .media .track { font-weight: 700; font-size: 16px; letter-spacing: 0.08em; color: #e8f7f9; }
+  .media .artist { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.15em; color: var(--yellow); margin-top: 2px; }
+  .media .eq {
+    display: flex; gap: 3px; align-items: flex-end; height: 14px; margin-top: 8px;
+  }
+  .media .eq i {
+    width: 4px; background: var(--cyan); opacity: 0.8;
+    animation: eq 0.8s ease-in-out infinite alternate;
+  }
+  .media .eq i:nth-child(2n)  { animation-duration: 0.6s; animation-delay: 0.1s; }
+  .media .eq i:nth-child(3n)  { animation-duration: 1.0s; animation-delay: 0.2s; }
+  .media .eq i:nth-child(5n)  { animation-duration: 0.5s; }
+  @keyframes eq { from { height: 20%; } to { height: 100%; } }
+
+  /* warning stripes strip, bottom-right decoration */
+  .hazard {
+    position: absolute; right: 0; top: 0; bottom: 0; width: 6px; z-index: 30;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--yellow) 0 8px,
+      #0a0c0e 8px 16px
+    );
+    opacity: 0.55;
+  }
+</style>
+</head>
+<body>
+<div class="head-unit">
+  <div class="screen" id="screen">
+
+    <svg id="map" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-label="Night City map"></svg>
+
+    <!-- status bar -->
+    <div class="statusbar">
+      <span class="sys">NAV_SYS&nbsp;v2.077</span>
+      <span>GPS&nbsp;LOCK</span>
+      <span class="warn">NCPD&nbsp;SCAN&nbsp;ACTIVE</span>
+      <span class="spacer"></span>
+      <span class="sys">NET&nbsp;▮▮▮▯</span>
+      <span class="clock" id="clock">--:--</span>
+    </div>
+
+    <!-- app rail -->
+    <div class="rail">
+      <div class="logo">NIGHT<br>CITY<small>NAV</small></div>
+      <button class="rail-btn" title="Launcher" aria-label="App launcher">
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      </button>
+      <button class="rail-btn active" title="Navigation" aria-label="Navigation">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 L19 21 L12 16 L5 21 Z"/></svg>
+      </button>
+      <button class="rail-btn" title="Media" aria-label="Media">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3v10.5a3.5 3.5 0 1 1-2-3.16V3h2zm2 0h8v3h-6v7.5a3.5 3.5 0 1 1-2-3.16V3z"/></svg>
+      </button>
+      <button class="rail-btn" title="Phone" aria-label="Phone">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h4l2 5-3 2c1 2.5 3 4.5 5.5 5.5l2-3 5 2v4c0 1-1 2-2 2C10 19.5 4.5 14 4 5c0-1 1-3 2-3z"/></svg>
+      </button>
+      <div class="flex"></div>
+      <div class="serial">SN-2077-AA-0113</div>
+    </div>
+
+    <!-- next maneuver -->
+    <div class="maneuver cpanel">
+      <div class="tag"><span>// NEXT MANEUVER</span><span class="id">RT-04</span></div>
+      <div class="row">
+        <svg class="arrow" width="54" height="54" viewBox="0 0 54 54" fill="none" stroke="currentColor" stroke-width="5">
+          <path d="M14 48 V26 H36 M28 14 L40 26 L28 38" stroke-linecap="square"/>
+        </svg>
+        <div>
+          <div class="dist" id="dist">400<small>&nbsp;M</small></div>
+          <div class="street">Corpo Plaza Blvd</div>
+        </div>
+      </div>
+      <div class="then">THEN&nbsp;&gt;&gt;&nbsp;<b>CONTINUE 1.2 KM — MEMORIAL PARK</b></div>
+    </div>
+
+    <!-- media -->
+    <div class="media cpanel">
+      <div class="tag">BODY HEAT RADIO — 98.7</div>
+      <div class="track">NEVER FADE AWAY</div>
+      <div class="artist">SAMURAI</div>
+      <div class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+
+    <!-- speed -->
+    <div class="speed cpanel">
+      <div class="val" id="speed">62</div>
+      <div class="unit">KM/H</div>
+      <div class="limit">60</div>
+    </div>
+
+    <!-- eta bar -->
+    <div class="etabar">
+      <div class="eta-main cpanel">
+        <div>
+          <div class="big" id="eta">18:42</div>
+          <div class="sub">ARRIVAL</div>
+        </div>
+        <div class="div"></div>
+        <div>
+          <div class="big">3.4&nbsp;<span style="font-size:15px">KM</span></div>
+          <div class="sub">DISTANCE</div>
+        </div>
+        <div class="div"></div>
+        <div>
+          <div class="big">7&nbsp;<span style="font-size:15px">MIN</span></div>
+          <div class="sub">EN ROUTE</div>
+        </div>
+        <div class="dest">
+          <div class="name">AFTERLIFE</div>
+          <div class="addr">// LITTLE CHINA — WATSON DIST.</div>
+        </div>
+      </div>
+      <button class="end-btn">ABORT</button>
+    </div>
+
+    <div class="hazard"></div>
+    <div class="vignette"></div>
+    <div class="scanlines"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const svg = document.getElementById('map');
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (name, attrs, parent) => {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(n);
+    return n;
+  };
+
+  /* deterministic pseudo-random so the city never reshuffles */
+  let seed = 2077;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  const W = 1280, H = 720;
+
+  /* base fill + faint grid */
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: '#050709' });
+  const grid = el('g', {});
+  for (let x = 0; x <= W; x += 40) el('line', { x1: x, y1: 0, x2: x, y2: H, stroke: 'rgba(94,246,255,0.05)', 'stroke-width': 1 }, grid);
+  for (let y = 0; y <= H; y += 40) el('line', { x1: 0, y1: y, x2: W, y2: y, stroke: 'rgba(94,246,255,0.05)', 'stroke-width': 1 }, grid);
+
+  /* city blocks — chamfered rectangles between streets */
+  const blocks = el('g', {});
+  const vStreets = [120, 320, 470, 610, 760, 880, 1020, 1170];
+  const hStreets = [90, 240, 420, 500, 600];
+  for (let i = 0; i < vStreets.length - 1; i++) {
+    for (let j = 0; j < hStreets.length - 1; j++) {
+      if (rand() < 0.18) continue;               // empty lots
+      const pad = 12;
+      const x = vStreets[i] + pad, y = hStreets[j] + pad;
+      const w = vStreets[i + 1] - vStreets[i] - pad * 2;
+      const h = hStreets[j + 1] - hStreets[j] - pad * 2;
+      if (w < 24 || h < 24) continue;
+      const c = 8;
+      el('path', {
+        d: `M${x + c},${y} H${x + w} V${y + h - c} L${x + w - c},${y + h} H${x} V${y + c} Z`,
+        fill: rand() < 0.25 ? 'rgba(94,246,255,0.06)' : 'rgba(232,247,249,0.03)',
+        stroke: 'rgba(94,246,255,0.10)',
+        'stroke-width': 1
+      }, blocks);
+    }
+  }
+
+  /* minor streets */
+  const streets = el('g', { stroke: 'rgba(94,246,255,0.22)', 'stroke-width': 2, fill: 'none' });
+  vStreets.forEach(x => el('line', { x1: x, y1: 0, x2: x, y2: H }, streets));
+  hStreets.forEach(y => el('line', { x1: 0, y1: y, x2: W, y2: y }, streets));
+
+  /* major arterials + elevated highway */
+  const major = el('g', { stroke: 'rgba(94,246,255,0.55)', 'stroke-width': 4, fill: 'none' });
+  el('line', { x1: 610, y1: 0, x2: 610, y2: H }, major);
+  el('line', { x1: 0, y1: 420, x2: W, y2: 420 }, major);
+  el('path', { d: 'M-20,690 C 300,650 520,560 700,380 S 1080,120 1320,60', stroke: 'rgba(94,246,255,0.4)', 'stroke-width': 8, 'stroke-dasharray': '26 8' }, major);
+
+  /* district labels */
+  const districts = [
+    ['WATSON', 250, 180], ['CORPO PLAZA', 800, 330],
+    ['JAPANTOWN', 1020, 560], ['HEYWOOD', 520, 645]
+  ];
+  districts.forEach(([t, x, y]) => {
+    const d = el('text', { x, y, class: 'district-label', 'text-anchor': 'middle' });
+    d.textContent = t;
+  });
+
+  /* street name along an arterial */
+  const sn = el('text', { x: 622, y: 690, class: 'street-label', transform: 'rotate(-90 622 690)' });
+  sn.textContent = 'NC-1 // CITY CENTER EXPWY';
+
+  /* POIs */
+  const pois = [
+    ['MEGABUILDING H10', 210, 300], ['RIPPERDOC', 930, 480],
+    ['DROP POINT', 480, 560], ['NETRUNNER DEN', 1080, 210]
+  ];
+  pois.forEach(([t, x, y]) => {
+    el('rect', { x: x - 4, y: y - 4, width: 8, height: 8, fill: 'none', stroke: 'rgba(252,238,10,0.75)', 'stroke-width': 1.5, transform: `rotate(45 ${x} ${y})` });
+    const p = el('text', { x: x + 10, y: y + 4, class: 'poi-label' });
+    p.textContent = t;
+  });
+
+  /* route */
+  const routePts = 'M 320,530 L 320,420 L 610,420 L 610,240 L 880,240 L 880,140';
+  el('path', { d: routePts, class: 'route' });
+  el('path', { d: routePts, class: 'route-dash' });
+
+  /* current position: pulse + chevron */
+  el('circle', { cx: 320, cy: 530, r: 10, class: 'pos-pulse' });
+  el('circle', { cx: 320, cy: 530, r: 26, fill: 'none', stroke: 'rgba(94,246,255,0.35)', 'stroke-width': 1, 'stroke-dasharray': '3 5' });
+  el('path', { d: 'M 320,516 L 331,540 L 320,534 L 309,540 Z', fill: '#5ef6ff', stroke: '#0a0c0e', 'stroke-width': 1.5, filter: 'drop-shadow(0 0 6px rgba(94,246,255,0.9))' });
+
+  /* destination marker */
+  const dest = el('g', { class: 'dest-diamond' });
+  el('rect', { x: 880 - 9, y: 140 - 9, width: 18, height: 18, fill: 'rgba(252,238,10,0.15)', stroke: '#fcee0a', 'stroke-width': 2, transform: 'rotate(45 880 140)' }, dest);
+  el('rect', { x: 880 - 3, y: 140 - 3, width: 6, height: 6, fill: '#fcee0a', transform: 'rotate(45 880 140)' }, dest);
+  const dl = el('text', { x: 898, y: 136, class: 'poi-label', style: 'font-size:12px' }, dest);
+  dl.textContent = '>> AFTERLIFE';
+
+  /* corner brackets on the maneuver turn point */
+  const tx = 610, ty = 420, b = 14;
+  el('path', {
+    d: `M${tx - b},${ty - b + 6} v-6 h6 M${tx + b - 6},${ty - b} h6 v6 M${tx + b},${ty + b - 6} v6 h-6 M${tx - b + 6},${ty + b} h-6 v-6`,
+    stroke: '#fcee0a', 'stroke-width': 2, fill: 'none', opacity: 0.9
+  });
+
+  /* ---- live bits ---- */
+  const clock = document.getElementById('clock');
+  const eta = document.getElementById('eta');
+  function tick() {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    clock.textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    const arr = new Date(now.getTime() + 7 * 60000);
+    eta.textContent = pad(arr.getHours()) + ':' + pad(arr.getMinutes());
+  }
+  tick();
+  setInterval(tick, 5000);
+
+  const speedEl = document.getElementById('speed');
+  let speed = 62;
+  setInterval(() => {
+    speed = Math.max(48, Math.min(74, speed + Math.round((Math.random() - 0.5) * 6)));
+    speedEl.textContent = speed;
+  }, 1400);
+
+  const distEl = document.getElementById('dist');
+  let dist = 400;
+  setInterval(() => {
+    dist -= 25;
+    if (dist < 50) dist = 400;
+    distEl.innerHTML = dist + '<small>&nbsp;M</small>';
+  }, 1600);
+
+  /* occasional glitch flicker */
+  const screen = document.getElementById('screen');
+  (function glitchLoop() {
+    setTimeout(() => {
+      screen.classList.add('glitch');
+      setTimeout(() => screen.classList.remove('glitch'), 200);
+      glitchLoop();
+    }, 4000 + Math.random() * 6000);
+  })();
+})();
+</script>
+</body>
+</html>
